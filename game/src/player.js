@@ -1,7 +1,7 @@
-// player.js — the thief: movement, sneaking, shadow-hiding, noise and the whistle decoy.
+// player.js — the thief: movement, sneaking, shadow-hiding, noise, the whistle decoy, dash and flashbang.
 // WASD or arrows to move. SHIFT sneaks: slower, silent, and in shadow nearly invisible.
-// A click throws a whistle dart at the cursor; it chirps for three seconds and pulls
-// every guard who hears it toward the sound.
+// SPACE dashes in a direction (short burst with a cooldown). G throws a flashbang that stuns nearby guards.
+// A click throws a whistle dart at the cursor; it chirps for three seconds and pulls every guard who hears it toward the sound.
 
 import { TILE } from './levels.js';
 
@@ -16,6 +16,13 @@ export const BOMB_FUSE = 2.2;      // detonasi setelah ini
 export const BOMB_RADIUS = TILE * 2.4;
 export const BOMB_STUN = 6;        // guard terkecoh di sini terkunci
 
+export const DASH_SEC = 0.35;      // burst pendek
+export const DASH_MULT = 2.6;      // kecepatan saat dash
+export const DASH_COOLDOWN = 6;    // cooldown dash
+
+export const FLASHBANG_RADIUS = TILE * 1.6;
+export const FLASHBANG_STUN = 3;
+
 export function makePlayer(spawn) {
   return {
     x: spawn.x,
@@ -29,8 +36,12 @@ export function makePlayer(spawn) {
     whistleLeft: 0,
     darts: [],
     bombs: 2,
+    flashbangs: 2,
     cloakUntil: 0,
     cloakCooldownUntil: 0,
+    dashUntil: 0,
+    dashCooldownUntil: 0,
+    dashDir: { x: 0, y: 0 },
     hasGem: false,
   };
 }
@@ -55,7 +66,34 @@ export function placeBomb(p, now) {
   return { x: p.x, y: p.y, t0: now, t1: now + BOMB_FUSE, exploded: false };
 }
 
-export function updatePlayer(p, dt, input, blockers, shadows) {
+// Dash (SPACE): burst singkat di arah input (atau heading), ada cooldown.
+export function tryDash(p, now, dir) {
+  if (p.dashUntil > now || p.dashCooldownUntil > now) return false;
+  let dx = dir ? dir.x : 0;
+  let dy = dir ? dir.y : 0;
+  if (dx === 0 && dy === 0) {
+    dx = Math.cos(p.heading);
+    dy = Math.sin(p.heading);
+  }
+  const len = Math.hypot(dx, dy) || 1;
+  p.dashDir = { x: dx / len, y: dy / len };
+  p.dashUntil = now + DASH_SEC;
+  p.dashCooldownUntil = now + DASH_COOLDOWN;
+  return true;
+}
+
+export function isDashing(p, now) {
+  return p.dashUntil > now;
+}
+
+// Flashbang (G): langsung mengunci guard di radius kecil (efek kilau di-handle pemanggil).
+export function useFlashbang(p, now) {
+  if (p.flashbangs <= 0) return null;
+  p.flashbangs--;
+  return { x: p.x, y: p.y };
+}
+
+export function updatePlayer(p, dt, input, blockers, shadows, now = 0) {
   let dx = 0;
   let dy = 0;
   if (input.up) dy -= 1;
@@ -63,15 +101,33 @@ export function updatePlayer(p, dt, input, blockers, shadows) {
   if (input.left) dx -= 1;
   if (input.right) dx += 1;
   const len = Math.hypot(dx, dy);
-  p.crouch = input.sneak;
-  p.moving = len > 0;
-  if (len > 0) {
-    const spd = p.crouch ? SNEAK_SPEED : RUN_SPEED;
-    const nx = p.x + (dx / len) * spd * dt;
-    const ny = p.y + (dy / len) * spd * dt;
+  const dashing = isDashing(p, now);
+  p.crouch = input.sneak && !dashing;
+  let spd;
+  let ux;
+  let uy;
+  if (dashing) {
+    spd = RUN_SPEED * DASH_MULT;
+    ux = p.dashDir.x;
+    uy = p.dashDir.y;
+    p.moving = true;
+  } else if (len > 0) {
+    spd = p.crouch ? SNEAK_SPEED : RUN_SPEED;
+    ux = dx / len;
+    uy = dy / len;
+    p.moving = true;
+  } else {
+    spd = 0;
+    ux = 0;
+    uy = 0;
+    p.moving = false;
+  }
+  if (spd > 0) {
+    const nx = p.x + ux * spd * dt;
+    const ny = p.y + uy * spd * dt;
     if (!blockedAt(nx, p.y, blockers)) p.x = nx;
     if (!blockedAt(p.x, ny, blockers)) p.y = ny;
-    p.heading = Math.atan2(dy, dx);
+    p.heading = Math.atan2(uy, ux);
     p.stepDist += spd * dt;
   }
   p.inShadow = shadows.has(Math.floor(p.y / TILE) * 1000 + Math.floor(p.x / TILE));
@@ -99,7 +155,7 @@ export function updatePlayer(p, dt, input, blockers, shadows) {
   }
   return {
     stepped,
-    noise: p.moving ? (p.crouch ? 0 : p.moving ? NOISE_WALK + (input.run ? NOISE_RUN - NOISE_WALK : 0) : 0) : 0,
+    noise: p.moving ? (dashing ? NOISE_RUN : p.crouch ? 0 : NOISE_WALK + (input.run ? NOISE_RUN - NOISE_WALK : 0)) : 0,
   };
 }
 

@@ -3,8 +3,8 @@
 // and ?seed= makes every random choice deterministic.
 
 import { LEVELS, TILE, parseLevel } from './levels.js';
-import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, ALARM } from './guard.js';
-import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, BOMB_RADIUS, BOMB_STUN } from './player.js';
+import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, applySuspicionContagion, alarmEscalation, ALARM } from './guard.js';
+import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, tryDash, useFlashbang, BOMB_RADIUS, BOMB_STUN, FLASHBANG_RADIUS, FLASHBANG_STUN } from './player.js';
 import { makeEffects, ripple, floater, alarmFlash, updateEffects, seedEmbers } from './effects.js';
 import { makeRenderer, WORLD_W } from './render.js';
 
@@ -115,6 +115,13 @@ function setupShot() {
     if (d < best) { best = d; stunned = g; }
   }
   stunned.stunnedUntil = 999999;
+  if (shot === 'play') {
+    // cover shot: tunjukkan dash (garis kecepatan) — pemain dibekukan di crate di sebelah timur
+    state.walls.push({ x: 10, y: 9, kind: 'C' });
+    state.blockers.add(9 * 1000 + 10);
+    p.dashUntil = 999999;
+    p.dashDir = { x: 1, y: 0 };
+  }
   if (shot === 'alarm') {
     p.x = 8.2 * TILE;
     p.y = 7.4 * TILE;
@@ -125,7 +132,9 @@ function setupShot() {
     g.state = ALARM;
     g.suspicion = 100;
     g.lastSeen = { x: p.x, y: p.y };
-    for (const other of state.guards) if (other !== g) { other.state = ALARM; other.suspicion = 85; }
+    // koordinasi: satu garda alarm, garda lain ikut curiga (amber) — sebaran alarm
+    const other = state.guards.find((og) => og !== g);
+    if (other) { other.state = 'suspicious'; other.suspicion = 60; }
     alarmFlash(fx, p.x, p.y);
     floater(fx, g.x, g.y - 34, '!', '#ff5a4a');
   } else {
@@ -165,6 +174,30 @@ window.addEventListener('keydown', (e) => {
       }
     }
   }
+  if (k === ' ') {
+    if (state.scene === 'play') {
+      let dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      let dy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+      if (dx === 0 && dy === 0) {
+        dx = Math.cos(state.player.heading);
+        dy = Math.sin(state.player.heading);
+      }
+      if (tryDash(state.player, state.time, { x: dx, y: dy })) {
+        ripple(fx, state.player.x, state.player.y, 'rgba(180, 230, 255,', 60);
+        floater(fx, state.player.x, state.player.y - 22, 'DASH', '#bfe9ff');
+      }
+    }
+  }
+  if (k === 'g') {
+    if (state.scene === 'play') {
+      const f = useFlashbang(state.player, state.time);
+      if (f) {
+        stunGuardsInRadius(state.guards, f.x, f.y, state.time, FLASHBANG_RADIUS, FLASHBANG_STUN);
+        ripple(fx, f.x, f.y, 'rgba(255, 240, 200,', 130);
+        floater(fx, f.x, f.y - 30, 'FLASHBANG', '#fff2c0');
+      }
+    }
+  }
   if (k === 'enter') {
     if (state.scene === 'title') startGame();
     else if (state.scene === 'lose') loadLevel(levelIndex);
@@ -194,7 +227,8 @@ function tick(now) {
 
   if (state.scene === 'play') {
     state.time += dt;
-    const res = updatePlayer(state.player, dt, input, state.blockers, state.shadows);
+    const esc = alarmEscalation(state.guards);
+    const res = updatePlayer(state.player, dt, input, state.blockers, state.shadows, state.time);
     if (res.stepped && res.noise > 0) {
       ripple(fx, state.player.x, state.player.y, 'rgba(143, 232, 255,', res.noise / 3);
       for (const g of state.guards) {
@@ -222,6 +256,8 @@ function tick(now) {
       const out = updateGuard(g, dt, state.player, {
         frozen: state.frozen,
         now: state.time,
+        alarmSpeedMul: esc.speedMul,
+        drainMul: esc.drainMul,
         onAlarm: (gg) => {
           stats.alarms++;
           alarmFlash(fx, gg.x, gg.y);
@@ -232,6 +268,8 @@ function tick(now) {
       });
       if (out.ripple) ripple(fx, g.x, g.y, 'rgba(200, 210, 230,', 34);
     }
+    // koordinasi: garda yang curiga bikin garda sekitar ikut curiga
+    applySuspicionContagion(state.guards, dt);
     // bombs: detonate setelah fuse, mengunci guard di radiusnya
     for (const b of state.bombs) {
       if (!b.exploded && state.time >= b.t1) {

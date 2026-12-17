@@ -2,6 +2,8 @@
 // PATROL walks the waypoints. SUSPICIOUS saw something: it walks to the last
 // spotted place and sweeps its beam. ALARM converges on the player's last known
 // position; if it touches the player, the heist fails.
+// Systems: suspicion contagion (a suspicious guard makes nearby guards suspicious)
+// and escalation (once someone is ALARM, all guards move faster and cool down slower).
 
 import { TILE } from './levels.js';
 import { coneFactor, normalizeAngle } from './vision.js';
@@ -30,7 +32,7 @@ export function makeGuard(spec) {
     sweepPhase: 0,
     pauseTimer: 0,
     footsteps: 0, // distance walked since the last footstep ripple
-    stunnedUntil: 0, // bomb: frozen until this game time
+    stunnedUntil: 0, // bomb/flashbang: frozen until this game time
   };
 }
 
@@ -42,20 +44,22 @@ function targetOf(g) {
 
 export function updateGuard(g, dt, player, ctx) {
   const now = ctx.now ?? 0;
-  if (g.stunnedUntil > now) return { ripple: false }; // terkunci bom: pasif
+  if (g.stunnedUntil > now) return { ripple: false }; // terkunci bom/flashbang: pasif
   let sees = ctx.frozen ? 0 : coneFactor(g, player.x, player.y, { inShadow: player.inShadow && player.crouch });
   // cloak (Q): selama aktif, guard tak melihatmu sama sekali
   if (isCloaked(player, now)) sees = 0;
 
   // suspicion: clear sight (>0.2) fills it; any dim sliver still drains, so a
   // player deep in shadow is never slowly killed by a sliver of light
+  // escalation (ctx.drainMul): saat alarm, cooldown lebih lambat
   const rate = (18 + 55 * sees) * dt;
+  const drainMul = ctx.drainMul ?? 1;
   if (sees > 0.2) {
     g.suspicion = Math.min(100, g.suspicion + rate);
   } else if (sees > 0) {
-    g.suspicion = Math.max(0, g.suspicion - (26 - rate) * dt);
+    g.suspicion = Math.max(0, g.suspicion - (26 - rate) * dt * drainMul);
   } else {
-    g.suspicion = Math.max(0, g.suspicion - 26 * dt);
+    g.suspicion = Math.max(0, g.suspicion - 26 * dt * drainMul);
   }
   if (sees > 0) {
     g.lastSeen = { x: player.x, y: player.y };
@@ -90,7 +94,8 @@ export function updateGuard(g, dt, player, ctx) {
     g.heading += Math.sin(g.sweepPhase * 1.4) * dt * 0.9;
   } else if (dist > arrive) {
     const want = Math.atan2(dy, dx);
-    const spd = (g.state === ALARM ? g.speed * 1.5 : g.state === SUSPICIOUS ? g.speed * 1.15 : g.speed);
+    // escalation (ctx.alarmSpeedMul): saat alarm, semua guard lebih cepat
+    const spd = ((g.state === ALARM ? g.speed * 1.5 : g.state === SUSPICIOUS ? g.speed * 1.15 : g.speed) * (ctx.alarmSpeedMul ?? 1));
     g.heading = turnToward(g.heading, want, dt * (g.state === ALARM ? 7 : 4));
     g.x += Math.cos(g.heading) * spd * dt * Math.min(1, dist / arrive);
     g.y += Math.sin(g.heading) * spd * dt * Math.min(1, dist / arrive);
@@ -146,4 +151,24 @@ export function stunGuardsInRadius(guards, x, y, now, radius, stun) {
     }
   }
   return n;
+}
+
+// Escalation: once any guard is ALARM, all guards move faster and cool down slower.
+export function alarmEscalation(guards) {
+  const anyAlarm = guards.some((g) => g.state === ALARM);
+  return { speedMul: anyAlarm ? 1.35 : 1, drainMul: anyAlarm ? 0.75 : 1 };
+}
+
+// Coordination: a guard with high suspicion makes nearby guards suspicious too
+// (they hear the commotion), so a hunt spreads before the alarm itself.
+export function applySuspicionContagion(guards, dt, radius = TILE * 6, perSec = 12) {
+  for (const src of guards) {
+    if (src.suspicion < 60) continue;
+    for (const g of guards) {
+      if (g === src || g.stunnedUntil > 0) continue;
+      if (Math.hypot(g.x - src.x, g.y - src.y) < radius) {
+        g.suspicion = Math.min(100, g.suspicion + perSec * dt);
+      }
+    }
+  }
 }

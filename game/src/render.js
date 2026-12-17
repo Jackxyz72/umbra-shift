@@ -3,7 +3,7 @@
 
 import { TILE, COLS, ROWS } from './levels.js';
 import { clippedCone } from './vision.js';
-import { isCloaked } from './player.js';
+import { isCloaked, isDashing } from './player.js';
 import { PATROL, SUSPICIOUS, ALARM } from './guard.js';
 
 export const WORLD_W = 1280;
@@ -315,6 +315,25 @@ function drawPlayer(ctx, s) {
     }
     ctx.restore();
   }
+  if (isDashing(p, s.time)) {
+    // dash (SPACE): garis kecepatan di belakang
+    const dx = p.dashDir.x;
+    const dy = p.dashDir.y;
+    const px = -dy;
+    const py = dx;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(143, 232, 255, 0.7)';
+    ctx.lineWidth = 3;
+    for (let i = -1; i <= 1; i++) {
+      const ox = px * i * 14;
+      const oy = py * i * 14;
+      ctx.beginPath();
+      ctx.moveTo(p.x - dx * 26 + ox, p.y - dy * 26 + oy);
+      ctx.lineTo(p.x - dx * 10 + ox, p.y - dy * 10 + oy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 function drawRipples(ctx, fx) {
@@ -388,14 +407,16 @@ function drawHud(ctx, s) {
   ctx.fillText('DETECTION', WORLD_W - 16, 46);
   // gadgets, bottom-left
   const cd = Math.max(0, s.player.cloakCooldownUntil - s.time);
+  const dcd = Math.max(0, s.player.dashCooldownUntil - s.time);
   ctx.textAlign = 'left';
   ctx.font = '12px system-ui, sans-serif';
   ctx.fillStyle = '#9aa4b8';
   ctx.fillText(
-    `Q cloak ${s.player.cloakUntil > s.time ? 'ON' : cd > 0 ? `cd ${cd.toFixed(0)}s` : 'ready'}   F bomb x${s.player.bombs}`,
+    `Q cloak ${s.player.cloakUntil > s.time ? 'ON' : cd > 0 ? `cd ${cd.toFixed(0)}s` : 'ready'}   F bomb x${s.player.bombs}   G flash x${s.player.flashbangs}`,
     16,
-    WORLD_H - 12,
+    WORLD_H - 24,
   );
+  ctx.fillText(`SPACE dash ${dcd > 0 ? `cd ${dcd.toFixed(0)}s` : 'ready'}`, 16, WORLD_H - 8);
   ctx.restore();
 }
 
@@ -438,10 +459,11 @@ function drawPlainScene(ctx, s) {
     ctx.fillStyle = '#ffd76a';
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Q — cloak/ngambang (4s, cooldown)     F — bomb (2) — stun the guards around it', WORLD_W / 2, 452);
+    ctx.fillText('SPACE — dash (burst, cooldown)     G — flashbang (2) — stun the guards near it', WORLD_W / 2, 478);
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 400);
     ctx.fillStyle = `rgba(255, 215, 106, ${0.5 + pulse * 0.5})`;
     ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillText('CLICK OR PRESS ENTER TO BEGIN THE HEIST', WORLD_W / 2, 500);
+    ctx.fillText('CLICK OR PRESS ENTER TO BEGIN THE HEIST', WORLD_W / 2, 524);
   } else if (s.scene === 'win') {
     ctx.fillStyle = '#46e88c';
     ctx.font = 'bold 72px system-ui, sans-serif';

@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 
 import { LEVELS, TILE, parseLevel } from './game/src/levels.js';
-import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, ALARM, SUSPICIOUS, PATROL } from './game/src/guard.js';
-import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, isCloaked, BOMB_RADIUS, BOMB_STUN, SNEAK_SPEED } from './game/src/player.js';
+import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, applySuspicionContagion, alarmEscalation, ALARM, SUSPICIOUS, PATROL } from './game/src/guard.js';
+import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, tryDash, isDashing, useFlashbang, isCloaked, BOMB_RADIUS, BOMB_STUN, FLASHBANG_RADIUS, FLASHBANG_STUN, DASH_COOLDOWN, SNEAK_SPEED } from './game/src/player.js';
 import { coneFactor, lineOfSight, clippedCone } from './game/src/vision.js';
 
 const HALF_WORLD = 640; // mousedown throw radius (render.js WORLD_W / 2)
@@ -232,6 +232,65 @@ test('bomb ammo: two bombs, then empty', () => {
   assert.ok(placeBomb(p, 1));
   assert.equal(p.bombs, 0);
   assert.equal(placeBomb(p, 2), null);
+});
+
+// --- systems: dash, flashbang, contagion, escalation ---
+test('dash: burst moves fast, cooldown blocks re-use, then available again', () => {
+  const { blockers, shadows } = setup(0);
+  const p = makePlayer({ x: 20 * TILE, y: 15 * TILE }); // open floor
+  const idle = { up: false, down: false, left: false, right: false, sneak: false, run: false };
+  assert.equal(tryDash(p, 0, { x: 1, y: 0 }), true);
+  assert.ok(isDashing(p, 0));
+  const x0 = p.x;
+  updatePlayer(p, 0.1, idle, blockers, shadows, 0);
+  const dashDist = p.x - x0;
+  assert.ok(dashDist > TILE * 0.5, `dash should cover >0.5 tile in 0.1s (got ${(dashDist / TILE).toFixed(2)} tiles)`);
+  assert.ok(dashDist < TILE * 2, 'dash burst should be short');
+  assert.equal(tryDash(p, 0.05, { x: 0, y: 1 }), false, 'cooldown must block an immediate re-dash');
+  assert.equal(tryDash(p, DASH_COOLDOWN + 1, { x: 0, y: 1 }), true, 'dash available again after cooldown');
+});
+
+test('flashbang: stuns nearby guards, spares far ones, limited ammo', () => {
+  const p = makePlayer({ x: 10 * TILE, y: 10 * TILE });
+  p.flashbangs = 2;
+  assert.ok(useFlashbang(p, 0));
+  assert.equal(p.flashbangs, 1);
+  const near = makeGuard({ waypoints: [[10, 5], [10, 15]], speed: 2, face: 0 });
+  const far = makeGuard({ waypoints: [[27, 2], [27, 14]], speed: 2, face: 2 });
+  near.x = 10 * TILE; near.y = 9 * TILE;   // 1 tile from the flashbang
+  far.x = 27 * TILE; far.y = 2 * TILE;     // far away
+  const n = stunGuardsInRadius([near, far], p.x, p.y, 0, FLASHBANG_RADIUS, FLASHBANG_STUN);
+  assert.equal(n, 1, 'only the guard inside the flashbang radius should be stunned');
+  assert.ok(near.stunnedUntil > 0, 'near guard should be stunned');
+  assert.equal(far.stunnedUntil, 0, 'far guard must be untouched');
+  p.flashbangs = 0;
+  assert.equal(useFlashbang(p, 1), null, 'no ammo -> no flashbang');
+});
+
+test('suspicion contagion: a suspicious guard makes nearby guards suspicious, not far ones', () => {
+  const a = makeGuard({ waypoints: [[8, 6], [8, 14]], speed: 2, face: 0 });
+  const b = makeGuard({ waypoints: [[10, 6], [10, 14]], speed: 2, face: 0 });
+  const c = makeGuard({ waypoints: [[27, 2], [27, 14]], speed: 2, face: 2 });
+  a.x = 10 * TILE; a.y = 8 * TILE;
+  b.x = 11.5 * TILE; b.y = 8 * TILE; // ~1.5 tiles away
+  c.x = 27 * TILE; c.y = 2 * TILE;   // far away
+  a.suspicion = 80;
+  applySuspicionContagion([a, b, c], 1.0);
+  assert.ok(b.suspicion > 0, `nearby guard should gain suspicion (got ${b.suspicion})`);
+  assert.equal(c.suspicion, 0, 'far guard must not be affected');
+});
+
+test('escalation: an alarm speeds up guards and slows their cooldown', () => {
+  const calm = makeGuard({ waypoints: [[1, 1], [1, 5]], speed: 2, face: 0 });
+  calm.state = PATROL;
+  const calmEsc = alarmEscalation([calm]);
+  assert.equal(calmEsc.speedMul, 1);
+  assert.equal(calmEsc.drainMul, 1);
+  const alarmed = makeGuard({ waypoints: [[1, 1], [1, 5]], speed: 2, face: 0 });
+  alarmed.state = ALARM;
+  const esc = alarmEscalation([calm, alarmed]);
+  assert.equal(esc.speedMul, 1.35);
+  assert.equal(esc.drainMul, 0.75);
 });
 
 test('throwing a whistle flies, lands, and chirps', () => {
