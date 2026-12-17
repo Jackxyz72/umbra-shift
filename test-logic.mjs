@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 
 import { LEVELS, TILE, parseLevel } from './game/src/levels.js';
-import { makeGuard, updateGuard, raiseAlarm, ALARM, SUSPICIOUS, PATROL } from './game/src/guard.js';
-import { makePlayer, updatePlayer, throwWhistle, SNEAK_SPEED } from './game/src/player.js';
+import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, ALARM, SUSPICIOUS, PATROL } from './game/src/guard.js';
+import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, isCloaked, BOMB_RADIUS, BOMB_STUN, SNEAK_SPEED } from './game/src/player.js';
 import { coneFactor, lineOfSight, clippedCone } from './game/src/vision.js';
 
 const HALF_WORLD = 640; // mousedown throw radius (render.js WORLD_W / 2)
@@ -175,6 +175,63 @@ test('sneaking is slower than running (open floor, east)', () => {
   const run = makePlayer({ x: 3 * TILE, y: 3 * TILE });
   for (let i = 0; i < 120; i++) updatePlayer(run, 1 / 60, { up: false, down: false, left: false, right: true, sneak: false }, blockers, shadows);
   assert.ok(Math.hypot(run.x - 3 * TILE, run.y - 3 * TILE) > Math.hypot(sneak.x - 3 * TILE, sneak.y - 3 * TILE), 'running must outpace sneaking');
+});
+
+// --- gadgets: cloak & bomb ---
+test('cloak makes the player undetectable (no alarm, suspicion drains)', () => {
+  const { blockers, shadows } = setup(0);
+  const p = makePlayer({ x: 12 * TILE, y: 8 * TILE }); // standing in the open, south of the guard
+  // guard patrols a loop north of the player, torch aimed south at him
+  const g = makeGuard({ waypoints: [[12, 1], [12, 3]], speed: 2, face: Math.PI / 2 });
+  g.x = 12 * TILE; g.y = 5 * TILE;
+  g.heading = Math.PI / 2; // aimed straight south at the player
+  assert.ok(coneFactor(g, p.x, p.y) > 0.5, 'control: guard must see the player without the cloak');
+  assert.equal(tryCloak(p, 0), true);
+  assert.ok(isCloaked(p, 0));
+  let alarmed = false;
+  for (let i = 0; i < 600; i++) {
+    updateGuard(g, 1 / 60, p, { frozen: false, now: i / 60, onAlarm: () => { alarmed = true; }, onCaught: () => {} });
+  }
+  assert.ok(!alarmed, 'cloak must prevent an alarm');
+  assert.ok(g.suspicion < 50, `suspicion should drain under cloak (was ${g.suspicion})`);
+  // cooldown blocks an immediate second cloak
+  assert.equal(tryCloak(p, 0.5), false);
+});
+
+test('bomb stuns guards inside its radius and spares those outside', () => {
+  const near = makeGuard({ waypoints: [[10, 5], [10, 15]], speed: 2, face: 0 });
+  const far = makeGuard({ waypoints: [[27, 2], [27, 14]], speed: 2, face: 2 });
+  near.x = 10 * TILE; near.y = 8 * TILE;
+  far.x = 27 * TILE; far.y = 2 * TILE;
+  const now = 100;
+  const n = stunGuardsInRadius([near, far], 10 * TILE, 8 * TILE, now, BOMB_RADIUS, BOMB_STUN);
+  assert.equal(n, 1, 'only the guard inside the radius should be stunned');
+  assert.ok(near.stunnedUntil > now, 'near guard should be stunned');
+  assert.equal(far.stunnedUntil, 0, 'far guard must be untouched');
+});
+
+test('a stunned guard freezes (no movement, no alarm)', () => {
+  const { blockers, shadows } = setup(0);
+  const g = makeGuard({ waypoints: [[10, 5], [10, 15]], speed: 3, face: 0 });
+  g.x = 10 * TILE; g.y = 5 * TILE;
+  const p = makePlayer({ x: 12 * TILE, y: 8 * TILE });
+  g.stunnedUntil = 1000;
+  const x0 = g.x, y0 = g.y, h0 = g.heading;
+  for (let i = 0; i < 300; i++) {
+    updateGuard(g, 1 / 60, p, { frozen: false, now: i / 60, onAlarm: () => { throw new Error('stunned guard must not alarm'); }, onCaught: () => {} });
+  }
+  assert.equal(g.x, x0, 'stunned guard must not move');
+  assert.equal(g.y, y0);
+  assert.equal(g.heading, h0);
+});
+
+test('bomb ammo: two bombs, then empty', () => {
+  const p = makePlayer({ x: 10 * TILE, y: 10 * TILE });
+  p.bombs = 2;
+  assert.ok(placeBomb(p, 0));
+  assert.ok(placeBomb(p, 1));
+  assert.equal(p.bombs, 0);
+  assert.equal(placeBomb(p, 2), null);
 });
 
 test('throwing a whistle flies, lands, and chirps', () => {

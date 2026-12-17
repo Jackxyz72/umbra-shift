@@ -5,6 +5,7 @@
 
 import { TILE } from './levels.js';
 import { coneFactor, normalizeAngle } from './vision.js';
+import { isCloaked } from './player.js';
 
 export const PATROL = 'patrol';
 export const SUSPICIOUS = 'suspicious';
@@ -29,6 +30,7 @@ export function makeGuard(spec) {
     sweepPhase: 0,
     pauseTimer: 0,
     footsteps: 0, // distance walked since the last footstep ripple
+    stunnedUntil: 0, // bomb: frozen until this game time
   };
 }
 
@@ -39,7 +41,11 @@ function targetOf(g) {
 }
 
 export function updateGuard(g, dt, player, ctx) {
-  const sees = ctx.frozen ? 0 : coneFactor(g, player.x, player.y, { inShadow: player.inShadow && player.crouch });
+  const now = ctx.now ?? 0;
+  if (g.stunnedUntil > now) return { ripple: false }; // terkunci bom: pasif
+  let sees = ctx.frozen ? 0 : coneFactor(g, player.x, player.y, { inShadow: player.inShadow && player.crouch });
+  // cloak (Q): selama aktif, guard tak melihatmu sama sekali
+  if (isCloaked(player, now)) sees = 0;
 
   // suspicion: clear sight (>0.2) fills it; any dim sliver still drains, so a
   // player deep in shadow is never slowly killed by a sliver of light
@@ -128,4 +134,16 @@ export function raiseAlarm(guards, from, onAlarm) {
       onAlarm(g);
     }
   }
+}
+
+// Bomb: lock guards inside the radius for `stun` seconds (from `now`).
+export function stunGuardsInRadius(guards, x, y, now, radius, stun) {
+  let n = 0;
+  for (const g of guards) {
+    if (Math.hypot(g.x - x, g.y - y) < radius && g.stunnedUntil <= now) {
+      g.stunnedUntil = now + stun;
+      n++;
+    }
+  }
+  return n;
 }

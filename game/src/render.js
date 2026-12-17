@@ -3,6 +3,7 @@
 
 import { TILE, COLS, ROWS } from './levels.js';
 import { clippedCone } from './vision.js';
+import { isCloaked } from './player.js';
 import { PATROL, SUSPICIOUS, ALARM } from './guard.js';
 
 export const WORLD_W = 1280;
@@ -62,6 +63,7 @@ function drawWorld(ctx, s) {
   drawRipples(ctx, s.fx);
   drawCones(ctx, s);
   drawDarts(ctx, s);
+  drawBombs(ctx, s);
   for (const g of s.guards) drawGuard(ctx, g, s);
   drawPlayer(ctx, s);
   drawFloaters(ctx, s.fx);
@@ -183,7 +185,36 @@ function drawCones(ctx, s) {
   ctx.restore();
 }
 
-function drawGuard(ctx, g) {
+function drawBombs(ctx, s) {
+  for (const b of s.bombs) {
+    if (b.exploded) continue;
+    const left = b.t1 - s.time;
+    const blink = left < 0.8 && Math.floor(s.time * 8) % 2 === 0;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.fillStyle = '#2a2f3a';
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = blink ? '#ff4a3a' : '#8a94a6';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffb050'; // fuse spark
+    ctx.beginPath();
+    ctx.arc(6, -7, 3, 0, Math.PI * 2);
+    ctx.fill();
+    if (left < 1) {
+      ctx.strokeStyle = `rgba(255,74,58,${0.4 + 0.4 * Math.sin(s.time * 20)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16 + Math.sin(s.time * 12) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawGuard(ctx, g, s) {
+  const stunned = g.stunnedUntil > s.time;
   ctx.save();
   ctx.translate(g.x, g.y);
   // facing tick
@@ -191,14 +222,20 @@ function drawGuard(ctx, g) {
   ctx.fillStyle = '#e8e0c8';
   ctx.fillRect(10, -2.5, 8, 5); // torch
   ctx.rotate(-g.heading);
-  ctx.fillStyle = GUARD_COAT;
+  ctx.fillStyle = stunned ? '#5b6472' : GUARD_COAT;
   ctx.beginPath();
   ctx.arc(0, 0, 11, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = g.state === ALARM ? '#ff5a4a' : g.state === SUSPICIOUS ? '#ffb050' : '#cfd6e6';
+  ctx.fillStyle = stunned ? '#8a94a6' : g.state === ALARM ? '#ff5a4a' : g.state === SUSPICIOUS ? '#ffb050' : '#cfd6e6';
   ctx.beginPath();
   ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
   ctx.fill();
+  if (stunned) {
+    ctx.fillStyle = '#9fb0c0';
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('z', 0, -18);
+  }
   ctx.restore();
   if (g.suspicion > 0) {
     const w = 26;
@@ -260,6 +297,24 @@ function drawPlayer(ctx, s) {
     ctx.stroke();
   }
   ctx.restore();
+  if (isCloaked(p, s.time)) {
+    // cloak (Q): shimmer + sparkles
+    const pulse = 0.6 + 0.4 * Math.sin(s.time * 8);
+    ctx.save();
+    ctx.globalAlpha = 0.45 + 0.35 * pulse;
+    ctx.strokeStyle = '#8fe8ff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, (p.crouch ? 15 : 19) + Math.sin(s.time * 6) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#d8f6ff';
+    for (let i = 0; i < 3; i++) {
+      const a = s.time * 3 + i * 2.1;
+      const r = 24 + Math.sin(s.time * 5 + i) * 4;
+      ctx.fillRect(p.x + Math.cos(a) * r - 1.2, p.y + Math.sin(a) * r - 1.2, 2.5, 2.5);
+    }
+    ctx.restore();
+  }
 }
 
 function drawRipples(ctx, fx) {
@@ -331,6 +386,16 @@ function drawHud(ctx, s) {
   ctx.font = '11px system-ui, sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText('DETECTION', WORLD_W - 16, 46);
+  // gadgets, bottom-left
+  const cd = Math.max(0, s.player.cloakCooldownUntil - s.time);
+  ctx.textAlign = 'left';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillStyle = '#9aa4b8';
+  ctx.fillText(
+    `Q cloak ${s.player.cloakUntil > s.time ? 'ON' : cd > 0 ? `cd ${cd.toFixed(0)}s` : 'ready'}   F bomb x${s.player.bombs}`,
+    16,
+    WORLD_H - 12,
+  );
   ctx.restore();
 }
 
@@ -370,6 +435,9 @@ function drawPlainScene(ctx, s) {
     ctx.fillText('WASD / arrows — move     SHIFT — sneak (silent)     CLICK — throw whistle decoy', WORLD_W / 2, 360);
     ctx.fillText('Guards see by torchlight: white beam is calm, amber is hunting, red is alarm.', WORLD_W / 2, 392);
     ctx.fillText('Sneak inside the dark tiles to vanish. Grab ◆ then run for the EXIT.', WORLD_W / 2, 420);
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText('Q — cloak/ngambang (4s, cooldown)     F — bomb (2) — stun the guards around it', WORLD_W / 2, 452);
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 400);
     ctx.fillStyle = `rgba(255, 215, 106, ${0.5 + pulse * 0.5})`;
     ctx.font = 'bold 22px system-ui, sans-serif';

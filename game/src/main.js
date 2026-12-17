@@ -3,8 +3,8 @@
 // and ?seed= makes every random choice deterministic.
 
 import { LEVELS, TILE, parseLevel } from './levels.js';
-import { makeGuard, updateGuard, raiseAlarm, ALARM } from './guard.js';
-import { makePlayer, updatePlayer, throwWhistle } from './player.js';
+import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, ALARM } from './guard.js';
+import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, BOMB_RADIUS, BOMB_STUN } from './player.js';
 import { makeEffects, ripple, floater, alarmFlash, updateEffects, seedEmbers } from './effects.js';
 import { makeRenderer, WORLD_W } from './render.js';
 
@@ -47,6 +47,7 @@ function loadLevel(i) {
     gems: parsed.gems,
     guards: level.guards.map(makeGuard),
     player: makePlayer(parsed.spawn),
+    bombs: [],
     fx,
     time: 0,
     frozen: false,
@@ -104,6 +105,7 @@ function setupShot() {
   p.x = 9 * TILE;
   p.y = 9.6 * TILE;
   p.crouch = true;
+  p.cloakUntil = 999999; // cover shot: tunjukkan efek ngambang
   if (shot === 'alarm') {
     p.x = 8.2 * TILE;
     p.y = 7.4 * TILE;
@@ -138,6 +140,22 @@ window.addEventListener('keydown', (e) => {
   if (k === 'arrowleft' || k === 'a') input.left = true;
   if (k === 'arrowright' || k === 'd') input.right = true;
   if (k === 'shift') input.sneak = true;
+  if (k === 'q') {
+    if (state.scene === 'play' && tryCloak(state.player, state.time)) {
+      ripple(fx, state.player.x, state.player.y, 'rgba(143, 232, 255,', 40);
+      floater(fx, state.player.x, state.player.y - 24, 'CLOAK', '#8fe8ff');
+    }
+  }
+  if (k === 'f') {
+    if (state.scene === 'play') {
+      const b = placeBomb(state.player, state.time);
+      if (b) {
+        state.bombs.push(b);
+        ripple(fx, b.x, b.y, 'rgba(255, 120, 60,', 30);
+        floater(fx, b.x, b.y - 18, 'BOMB', '#ff9a5a');
+      }
+    }
+  }
   if (k === 'enter') {
     if (state.scene === 'title') startGame();
     else if (state.scene === 'lose') loadLevel(levelIndex);
@@ -194,6 +212,7 @@ function tick(now) {
     for (const g of state.guards) {
       const out = updateGuard(g, dt, state.player, {
         frozen: state.frozen,
+        now: state.time,
         onAlarm: (gg) => {
           stats.alarms++;
           alarmFlash(fx, gg.x, gg.y);
@@ -203,6 +222,16 @@ function tick(now) {
         onCaught: () => { if (state.scene === 'play') getCaught(); },
       });
       if (out.ripple) ripple(fx, g.x, g.y, 'rgba(200, 210, 230,', 34);
+    }
+    // bombs: detonate setelah fuse, mengunci guard di radiusnya
+    for (const b of state.bombs) {
+      if (!b.exploded && state.time >= b.t1) {
+        b.exploded = true;
+        stunGuardsInRadius(state.guards, b.x, b.y, state.time, BOMB_RADIUS, BOMB_STUN);
+        ripple(fx, b.x, b.y, 'rgba(255, 140, 80,', 120);
+        alarmFlash(fx, b.x, b.y);
+        floater(fx, b.x, b.y - 40, 'BOOM', '#ffb060');
+      }
     }
     // gem pickup
     for (const gem of state.gems) {

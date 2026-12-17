@@ -13,7 +13,7 @@ node serve.ts
 # open http://localhost:8080  (or open game/index.html in a browser)
 ```
 
-Controls: **WASD / arrows** move · **SHIFT** sneak (slower, silent) · **click** throw a whistle decoy · **ENTER** begin / retry / replay.
+Controls: **WASD / arrows** move · **SHIFT** sneak (slower, silent) · **Q** cloak (4s, unseen, 12s cooldown) · **F** bomb (2 per level, stuns guards within ~2.4 tiles for 6s) · **click** throw a whistle decoy · **ENTER** begin / retry / replay.
 
 ## The build
 

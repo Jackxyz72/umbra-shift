@@ -10,6 +10,12 @@ export const SNEAK_SPEED = TILE * 1.5;
 export const NOISE_RUN = TILE * 3.0;
 export const NOISE_WALK = TILE * 1.6;
 
+export const CLOAK_SEC = 4;        // ngambang: tak terdeteksi sama sekali
+export const CLOAK_COOLDOWN = 12;  // cooldown selesai pakai
+export const BOMB_FUSE = 2.2;      // detonasi setelah ini
+export const BOMB_RADIUS = TILE * 2.4;
+export const BOMB_STUN = 6;        // guard terkecoh di sini terkunci
+
 export function makePlayer(spawn) {
   return {
     x: spawn.x,
@@ -22,8 +28,31 @@ export function makePlayer(spawn) {
     whistles: 0,
     whistleLeft: 0,
     darts: [],
+    bombs: 2,
+    cloakUntil: 0,
+    cloakCooldownUntil: 0,
     hasGem: false,
   };
+}
+
+// Cloak (Q): selama aktif, guard tak melihatmu sama sekali; ada cooldown.
+export function tryCloak(p, now) {
+  if (p.cloakUntil > now || p.cloakCooldownUntil > now) return false;
+  p.cloakUntil = now + CLOAK_SEC;
+  p.cloakCooldownUntil = now + CLOAK_COOLDOWN;
+  return true;
+}
+
+export function isCloaked(p, now) {
+  return p.cloakUntil > now;
+}
+
+// Bomb (F): letak di posisi mu, meledak setelah BOMB_FUSE dan mengunci guard
+// di radiusnya untuk BOMB_STUN detik.
+export function placeBomb(p, now) {
+  if (p.bombs <= 0) return null;
+  p.bombs--;
+  return { x: p.x, y: p.y, t0: now, t1: now + BOMB_FUSE, exploded: false };
 }
 
 export function updatePlayer(p, dt, input, blockers, shadows) {
