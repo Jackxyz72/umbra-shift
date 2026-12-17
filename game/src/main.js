@@ -106,6 +106,7 @@ function setupShot() {
   p.y = 9.6 * TILE;
   p.crouch = true;
   p.cloakUntil = 999999; // cover shot: tunjukkan efek ngambang
+  state.bombs.push({ x: 12.5 * TILE, y: 9.6 * TILE, t0: -100, t1: 60, exploded: false }); // cover shot: tunjukkan bom
   if (shot === 'alarm') {
     p.x = 8.2 * TILE;
     p.y = 7.4 * TILE;
