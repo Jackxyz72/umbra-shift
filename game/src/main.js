@@ -107,6 +107,14 @@ function setupShot() {
   p.crouch = true;
   p.cloakUntil = 999999; // cover shot: tunjukkan efek ngambang
   state.bombs.push({ x: 12.5 * TILE, y: 9.6 * TILE, t0: -100, t1: 60, exploded: false }); // cover shot: tunjukkan bom
+  // cover shot: tunjukkan efek sistem bom -> guard terkunci (abu-abu + "z")
+  let stunned = state.guards[0];
+  let best = Infinity;
+  for (const g of state.guards) {
+    const d = Math.hypot(g.x - 12.5 * TILE, g.y - 9.6 * TILE);
+    if (d < best) { best = d; stunned = g; }
+  }
+  stunned.stunnedUntil = 999999;
   if (shot === 'alarm') {
     p.x = 8.2 * TILE;
     p.y = 7.4 * TILE;
