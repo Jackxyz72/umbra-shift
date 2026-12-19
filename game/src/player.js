@@ -23,6 +23,11 @@ export const DASH_COOLDOWN = 6;    // cooldown dash
 export const FLASHBANG_RADIUS = TILE * 1.6;
 export const FLASHBANG_STUN = 3;
 
+// Barrier (E): 3s shield. Guards can't catch you and suspicion won't fill
+// while it's up, but it doesn't hide you — the torchlight still lights you.
+export const BARRIER_SEC = 3;
+export const BARRIER_COOLDOWN = 15;
+
 export function makePlayer(spawn) {
   return {
     x: spawn.x,
@@ -37,6 +42,8 @@ export function makePlayer(spawn) {
     darts: [],
     bombs: 2,
     flashbangs: 2,
+    barrierUntil: 0,
+    barrierCooldownUntil: 0,
     cloakUntil: 0,
     cloakCooldownUntil: 0,
     dashUntil: 0,
@@ -91,6 +98,18 @@ export function useFlashbang(p, now) {
   if (p.flashbangs <= 0) return null;
   p.flashbangs--;
   return { x: p.x, y: p.y };
+}
+
+// Barrier (E): short safety shield — immune to catch and suspicion gain.
+export function tryBarrier(p, now) {
+  if (p.barrierUntil > now || p.barrierCooldownUntil > now) return false;
+  p.barrierUntil = now + BARRIER_SEC;
+  p.barrierCooldownUntil = now + BARRIER_COOLDOWN;
+  return true;
+}
+
+export function isBarriered(p, now) {
+  return p.barrierUntil > now;
 }
 
 export function updatePlayer(p, dt, input, blockers, shadows, now = 0) {

@@ -4,7 +4,7 @@
 
 import { LEVELS, TILE, parseLevel } from './levels.js';
 import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, applySuspicionContagion, alarmEscalation, ALARM } from './guard.js';
-import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, tryDash, useFlashbang, BOMB_RADIUS, BOMB_STUN, FLASHBANG_RADIUS, FLASHBANG_STUN } from './player.js';
+import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, tryDash, useFlashbang, tryBarrier, isBarriered, BOMB_RADIUS, BOMB_STUN, FLASHBANG_RADIUS, FLASHBANG_STUN } from './player.js';
 import { makeEffects, ripple, floater, alarmFlash, updateEffects, seedEmbers } from './effects.js';
 import { makeRenderer, WORLD_W } from './render.js';
 
@@ -58,7 +58,7 @@ function loadLevel(i) {
 }
 
 function startGame() {
-  stats = { time: 0, alarms: 0 };
+  stats = { time: 0, alarms: 0, barriers: 0 };
   loadLevel(0);
 }
 
@@ -94,7 +94,7 @@ function setupShot() {
     if (shot === 'title') {
       state = { scene: 'title', fx, levelName: '' };
     } else {
-      stats = { time: 187.4, alarms: shot === 'win' ? 1 : 2, rank: 'A' };
+      stats = { time: 187.4, alarms: shot === 'win' ? 1 : 2, rank: 'A', barriers: shot === 'win' ? 1 : 0 };
       state = shot === 'win'
         ? { scene: 'win', fx, stats: { ...stats, rank: 'A' }, levelName: 'The Getaway' }
         : { scene: 'lose', fx, stats, levelName: 'The Vault' };
@@ -148,6 +148,7 @@ function setupShot() {
     floater(fx, p.x, p.y - 26, 'stay low…', '#8fe8ff');
     ripple(fx, p.x + 14, p.y + 16, 'rgba(120, 220, 255,', 26);
   }
+  if (shot === 'play' || shot === 'alarm') p.barrierUntil = 999999; // tampilkan efek barrier di shot
   state.frozen = true; // hold the tableau still
 }
 
@@ -197,6 +198,13 @@ window.addEventListener('keydown', (e) => {
         ripple(fx, f.x, f.y, 'rgba(255, 240, 200,', 130);
         floater(fx, f.x, f.y - 30, 'FLASHBANG', '#fff2c0');
       }
+    }
+  }
+  if (k === 'e') {
+    if (state.scene === 'play' && tryBarrier(state.player, state.time)) {
+      stats.barriers = (stats.barriers ?? 0) + 1;
+      ripple(fx, state.player.x, state.player.y, 'rgba(120, 220, 255,', 80);
+      floater(fx, state.player.x, state.player.y - 30, 'BARRIER', '#9fe8ff');
     }
   }
   if (k === 'enter') {
@@ -259,6 +267,7 @@ function tick(now) {
         now: state.time,
         alarmSpeedMul: esc.speedMul,
         drainMul: esc.drainMul,
+        barriered: isBarriered(state.player, state.time),
         onAlarm: (gg) => {
           stats.alarms++;
           alarmFlash(fx, gg.x, gg.y);

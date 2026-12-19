@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 import { LEVELS, TILE, parseLevel } from './game/src/levels.js';
 import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, applySuspicionContagion, alarmEscalation, ALARM, SUSPICIOUS, PATROL } from './game/src/guard.js';
-import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, tryDash, isDashing, useFlashbang, isCloaked, BOMB_RADIUS, BOMB_STUN, FLASHBANG_RADIUS, FLASHBANG_STUN, DASH_COOLDOWN, SNEAK_SPEED } from './game/src/player.js';
+import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, tryDash, isDashing, useFlashbang, tryBarrier, isBarriered, isCloaked, BOMB_RADIUS, BOMB_STUN, FLASHBANG_RADIUS, FLASHBANG_STUN, DASH_COOLDOWN, SNEAK_SPEED } from './game/src/player.js';
 import { coneFactor, lineOfSight, clippedCone } from './game/src/vision.js';
 
 const HALF_WORLD = 640; // mousedown throw radius (render.js WORLD_W / 2)
@@ -223,6 +223,29 @@ test('a stunned guard freezes (no movement, no alarm)', () => {
   assert.equal(g.x, x0, 'stunned guard must not move');
   assert.equal(g.y, y0);
   assert.equal(g.heading, h0);
+});
+
+test('barrier (E) blocks catch and suspicion while up, then expires', () => {
+  const g = makeGuard({ waypoints: [[8, 15], [8, 5]], speed: 3, face: 0 });
+  const p = makePlayer({ x: 8 * TILE, y: 10 * TILE });
+  g.x = 8 * TILE; g.y = 10 * TILE; // on top of the player: catch distance 0
+  g.heading = 0;
+  assert.equal(tryBarrier(p, 0), true);
+  assert.ok(isBarriered(p, 0));
+  let caught = false;
+  for (let i = 0; i < 180; i++) { // 3s: barrier is up the whole time
+    const now = i / 60;
+    updateGuard(g, 1 / 60, p, { frozen: false, now, barriered: isBarriered(p, now), onAlarm: () => {}, onCaught: () => { caught = true; } });
+  }
+  assert.ok(!caught, 'barrier must block catch');
+  assert.equal(g.suspicion, 0, 'barrier must block suspicion gain');
+  // barrier ends at 3s; the guard is still on top, so catch must fire after
+  for (let i = 180; i < 600; i++) {
+    const now = i / 60;
+    updateGuard(g, 1 / 60, p, { frozen: false, now, barriered: isBarriered(p, now), onAlarm: () => {}, onCaught: () => { caught = true; } });
+  }
+  assert.ok(caught, 'barrier should expire and allow catch');
+  assert.equal(tryBarrier(p, 3), false, 'cooldown blocks an immediate second barrier');
 });
 
 test('bomb ammo: two bombs, then empty', () => {

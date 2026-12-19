@@ -45,6 +45,7 @@ function targetOf(g) {
 export function updateGuard(g, dt, player, ctx) {
   const now = ctx.now ?? 0;
   if (g.stunnedUntil > now) return { ripple: false }; // terkunci bom/flashbang: pasif
+  const shielded = ctx.barriered ?? false;
   let sees = ctx.frozen ? 0 : coneFactor(g, player.x, player.y, { inShadow: player.inShadow && player.crouch });
   // cloak (Q): selama aktif, guard tak melihatmu sama sekali
   if (isCloaked(player, now)) sees = 0;
@@ -54,10 +55,11 @@ export function updateGuard(g, dt, player, ctx) {
   // escalation (ctx.drainMul): saat alarm, cooldown lebih lambat
   const rate = (18 + 55 * sees) * dt;
   const drainMul = ctx.drainMul ?? 1;
+  // barrier (E): tidak nambah suspicion walau kena lampu; kamu tetap terlihat
   if (sees > 0.2) {
-    g.suspicion = Math.min(100, g.suspicion + rate);
+    if (!shielded) g.suspicion = Math.min(100, g.suspicion + rate);
   } else if (sees > 0) {
-    g.suspicion = Math.max(0, g.suspicion - (26 - rate) * dt * drainMul);
+    if (!shielded) g.suspicion = Math.max(0, g.suspicion - (26 - rate) * dt * drainMul);
   } else {
     g.suspicion = Math.max(0, g.suspicion - 26 * dt * drainMul);
   }
@@ -118,8 +120,8 @@ export function updateGuard(g, dt, player, ctx) {
     g.heading += Math.sin(performance.now() / 1600 + g.x) * dt * 0.12;
   }
 
-  // caught?
-  if (!ctx.frozen && Math.hypot(player.x - g.x, player.y - g.y) < CATCH_DIST) ctx.onCaught(g);
+  // caught? (barrier (E) naikkan shield: guard tak bisa menangkapmu)
+  if (!ctx.frozen && !shielded && Math.hypot(player.x - g.x, player.y - g.y) < CATCH_DIST) ctx.onCaught(g);
 
   return { ripple: g.footsteps > TILE * 1.1 ? ((g.footsteps = 0), true) : false };
 }

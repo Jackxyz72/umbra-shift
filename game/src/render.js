@@ -3,7 +3,7 @@
 
 import { TILE, COLS, ROWS } from './levels.js';
 import { clippedCone } from './vision.js';
-import { isCloaked, isDashing } from './player.js';
+import { isCloaked, isDashing, isBarriered } from './player.js';
 import { PATROL, SUSPICIOUS, ALARM } from './guard.js';
 
 export const WORLD_W = 1280;
@@ -335,6 +335,22 @@ function drawPlayer(ctx, s) {
     }
     ctx.restore();
   }
+  if (isBarriered(p, s.time)) {
+    // barrier (E): shield bubble — immune to catch/suspicion, but still lit
+    const r = (p.crouch ? 20 : 24) + Math.sin(s.time * 5) * 2;
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = '#7fe8ff';
+    ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#bfe9ff';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([6, 6]);
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawPatrolRoutes(ctx, s) {
@@ -442,11 +458,12 @@ function drawHud(ctx, s) {
   // gadgets, bottom-left
   const cd = Math.max(0, s.player.cloakCooldownUntil - s.time);
   const dcd = Math.max(0, s.player.dashCooldownUntil - s.time);
+  const bcd = Math.max(0, s.player.barrierCooldownUntil - s.time);
   ctx.textAlign = 'left';
   ctx.font = '12px system-ui, sans-serif';
   ctx.fillStyle = '#9aa4b8';
   ctx.fillText(
-    `Q cloak ${s.player.cloakUntil > s.time ? 'ON' : cd > 0 ? `cd ${cd.toFixed(0)}s` : 'ready'}   F bomb x${s.player.bombs}   G flash x${s.player.flashbangs}`,
+    `Q cloak ${s.player.cloakUntil > s.time ? 'ON' : cd > 0 ? `cd ${cd.toFixed(0)}s` : 'ready'}   F bomb x${s.player.bombs}   G flash x${s.player.flashbangs}   E barrier ${s.player.barrierUntil > s.time ? 'ON' : bcd > 0 ? `cd ${bcd.toFixed(0)}s` : 'ready'}`,
     16,
     WORLD_H - 24,
   );
@@ -494,10 +511,11 @@ function drawPlainScene(ctx, s) {
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Q — cloak/ngambang (4s, cooldown)     F — bomb (2) — stun the guards around it', WORLD_W / 2, 452);
     ctx.fillText('SPACE — dash (burst, cooldown)     G — flashbang (2) — stun the guards near it', WORLD_W / 2, 478);
+    ctx.fillText('E — barrier/defense (3s immune, cooldown)     CLICK — throw whistle decoy', WORLD_W / 2, 502);
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 400);
     ctx.fillStyle = `rgba(255, 215, 106, ${0.5 + pulse * 0.5})`;
     ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillText('CLICK OR PRESS ENTER TO BEGIN THE HEIST', WORLD_W / 2, 524);
+    ctx.fillText('CLICK OR PRESS ENTER TO BEGIN THE HEIST', WORLD_W / 2, 540);
   } else if (s.scene === 'win') {
     ctx.fillStyle = '#46e88c';
     ctx.font = 'bold 72px system-ui, sans-serif';
@@ -510,6 +528,7 @@ function drawPlainScene(ctx, s) {
     ctx.fillText(`TIME  ${s.stats.time.toFixed(1)}s      ALARMS  ${s.stats.alarms}      RANK  ${s.stats.rank}`, WORLD_W / 2, 380);
     ctx.fillStyle = '#9aa4b8';
     ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText(`DEFENSES  barrier ${s.stats.barriers ?? 0}`, WORLD_W / 2, 420);
     ctx.fillText('press ENTER to heist again', WORLD_W / 2, 470);
   } else {
     ctx.fillStyle = '#ff5a4a';
