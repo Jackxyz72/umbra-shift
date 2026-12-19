@@ -480,6 +480,23 @@ function drawVignette(ctx) {
 }
 
 // Title / win / lose scenes share a dim, embered backdrop.
+function drawBarrierIcon(ctx, x, y, r, time) {
+  const pulse = 1 + Math.sin(time * 4) * 0.03;
+  r *= pulse;
+  ctx.save();
+  ctx.globalAlpha = 0.22;
+  ctx.fillStyle = '#7fe8ff';
+  ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 0.9;
+  ctx.strokeStyle = '#bfe9ff';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([6, 6]);
+  ctx.globalAlpha = 0.65;
+  ctx.beginPath(); ctx.arc(x, y, r + 9, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+
 function drawPlainScene(ctx, s) {
   ctx.fillStyle = '#0a0e18';
   ctx.fillRect(0, 0, WORLD_W, WORLD_H);
@@ -511,11 +528,17 @@ function drawPlainScene(ctx, s) {
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Q — cloak/ngambang (4s, cooldown)     F — bomb (2) — stun the guards around it', WORLD_W / 2, 452);
     ctx.fillText('SPACE — dash (burst, cooldown)     G — flashbang (2) — stun the guards near it', WORLD_W / 2, 478);
-    ctx.fillText('E — barrier/defense (3s immune, cooldown)     CLICK — throw whistle decoy', WORLD_W / 2, 502);
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 400);
     ctx.fillStyle = `rgba(255, 215, 106, ${0.5 + pulse * 0.5})`;
     ctx.font = 'bold 22px system-ui, sans-serif';
     ctx.fillText('CLICK OR PRESS ENTER TO BEGIN THE HEIST', WORLD_W / 2, 540);
+    drawBarrierIcon(ctx, WORLD_W / 2, 612, 30, performance.now() / 1000);
+    ctx.fillStyle = '#0a0e18';
+    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.fillText('E', WORLD_W / 2, 621);
+    ctx.fillStyle = '#9aa4b8';
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText('barrier/defense — 3s immune, 15s cooldown', WORLD_W / 2, 666);
   } else if (s.scene === 'win') {
     ctx.fillStyle = '#46e88c';
     ctx.font = 'bold 72px system-ui, sans-serif';
@@ -528,7 +551,13 @@ function drawPlainScene(ctx, s) {
     ctx.fillText(`TIME  ${s.stats.time.toFixed(1)}s      ALARMS  ${s.stats.alarms}      RANK  ${s.stats.rank}`, WORLD_W / 2, 380);
     ctx.fillStyle = '#9aa4b8';
     ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText(`DEFENSES  barrier ${s.stats.barriers ?? 0}`, WORLD_W / 2, 420);
+    drawBarrierIcon(ctx, WORLD_W / 2 - 170, 420, 22, performance.now() / 1000);
+    ctx.fillStyle = '#0a0e18';
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.fillText('E', WORLD_W / 2 - 170, 426);
+    ctx.fillStyle = '#9aa4b8';
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText(`DEFENSES  barrier ${s.stats.barriers ?? 0}`, WORLD_W / 2 - 130, 426);
     ctx.fillText('press ENTER to heist again', WORLD_W / 2, 470);
   } else {
     ctx.fillStyle = '#ff5a4a';
