@@ -3,7 +3,7 @@
 // and ?seed= makes every random choice deterministic.
 
 import { LEVELS, TILE, parseLevel } from './levels.js';
-import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, applySuspicionContagion, alarmEscalation, ALARM } from './guard.js';
+import { makeGuard, updateGuard, raiseAlarm, stunGuardsInRadius, applySuspicionContagion, alarmEscalation, ALARM, PATROL } from './guard.js';
 import { makePlayer, updatePlayer, throwWhistle, tryCloak, placeBomb, tryDash, useFlashbang, tryBarrier, isBarriered, BOMB_RADIUS, BOMB_STUN, FLASHBANG_RADIUS, FLASHBANG_STUN } from './player.js';
 import { makeEffects, ripple, floater, alarmFlash, updateEffects, seedEmbers } from './effects.js';
 import { makeRenderer, WORLD_W } from './render.js';
@@ -117,6 +117,13 @@ function setupShot() {
   }
   stunned.stunnedUntil = 999999;
   if (shot === 'play') {
+    // cover shot: one live guard still sweeps a cone at the player
+    const live = state.guards.find((g) => g !== stunned);
+    if (live) {
+      live.state = PATROL;
+      live.suspicion = 0;
+      live.heading = Math.atan2(p.y - live.y, p.x - live.x);
+    }
     // cover shot: tunjukkan dash (garis kecepatan) — pemain dibekukan di crate di sebelah timur
     state.walls.push({ x: 10, y: 9, kind: 'C' });
     state.blockers.add(9 * 1000 + 10);
