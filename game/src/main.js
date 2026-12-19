@@ -106,7 +106,8 @@ function setupShot() {
   p.x = 9 * TILE;
   p.y = 9.6 * TILE;
   p.crouch = true;
-  p.cloakUntil = 999999; // cover shot: tunjukkan efek ngambang
+  p.cloakUntil = 0; // player visible so the cover reads clearly
+  p.hasGem = true; // exit open in the tableau
   state.bombs.push({ x: 12.5 * TILE, y: 9.6 * TILE, t0: -100, t1: 60, exploded: false }); // cover shot: tunjukkan bom
   // cover shot: tunjukkan efek sistem bom -> guard terkunci (abu-abu + "z")
   let stunned = state.guards[0];
@@ -124,11 +125,9 @@ function setupShot() {
       live.suspicion = 0;
       live.heading = Math.atan2(p.y - live.y, p.x - live.x);
     }
-    // cover shot: tunjukkan dash (garis kecepatan) — pemain dibekukan di crate di sebelah timur
+    // cover shot: crate at the player's back so the guard cone clips on it
     state.walls.push({ x: 10, y: 9, kind: 'C' });
     state.blockers.add(9 * 1000 + 10);
-    p.dashUntil = 999999;
-    p.dashDir = { x: 1, y: 0 };
   }
   if (shot === 'alarm') {
     p.x = 8.2 * TILE;
