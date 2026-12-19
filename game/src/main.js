@@ -46,6 +46,7 @@ function loadLevel(i) {
     exit: parsed.exit,
     gems: parsed.gems,
     guards: level.guards.map(makeGuard),
+    patrols: level.guards.map((g) => g.waypoints),
     player: makePlayer(parsed.spawn),
     bombs: [],
     fx,

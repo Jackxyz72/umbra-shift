@@ -60,6 +60,7 @@ function drawWorld(ctx, s) {
   drawFloor(ctx, s);
   drawExit(ctx, s);
   drawGems(ctx, s);
+  drawPatrolRoutes(ctx, s);
   drawRipples(ctx, s.fx);
   drawCones(ctx, s);
   drawDarts(ctx, s);
@@ -334,6 +335,39 @@ function drawPlayer(ctx, s) {
     }
     ctx.restore();
   }
+}
+
+function drawPatrolRoutes(ctx, s) {
+  if (!s.patrols) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(140, 220, 255, 0.20)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([7, 9]);
+  for (const route of s.patrols) {
+    if (!route || route.length < 2) continue;
+    const pts = route.map(([x, y]) => ({ x: x * TILE + TILE / 2, y: y * TILE + TILE / 2 }));
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(140, 220, 255, 0.30)';
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      ctx.beginPath();
+      ctx.moveTo(mx + Math.cos(ang) * 7, my + Math.sin(ang) * 7);
+      ctx.lineTo(mx + Math.cos(ang + 2.5) * 6, my + Math.sin(ang + 2.5) * 6);
+      ctx.lineTo(mx + Math.cos(ang - 2.5) * 6, my + Math.sin(ang - 2.5) * 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 function drawRipples(ctx, fx) {
